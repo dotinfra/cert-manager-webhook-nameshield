@@ -2,8 +2,17 @@ apiVersion: v1
 entries:
   cert-manager-webhook-nameshield:
   - apiVersion: v2
+    appVersion: 0.3.2
+    created: "2026-12-15T22:36:14.857601523Z"
+    description: A Helm chart for the Nameshield cert-manager ACME DNS01 webhook
+    digest: c0d49fbbbae7f5be542e7d13ad756be7545b3e427c952c50efa71a2bef107b3f
+    name: cert-manager-webhook-nameshield
+    urls:
+    - https://dotinfra.github.io/cert-manager-webhook-nameshield/cert-manager-webhook-nameshield-0.3.2.tgz
+    version: 0.3.2
+  - apiVersion: v2
     appVersion: 0.2.1
-    created: "2026-12-13T20:52:07.122208128Z"
+    created: "2026-12-15T22:36:14.857278295Z"
     description: A Helm chart for the Nameshield cert-manager ACME DNS01 webhook
     digest: 3dcebf38e79cc24d0b986197f80309e93a9f263451d1eb6868666fa5371456bf
     name: cert-manager-webhook-nameshield
@@ -12,7 +21,7 @@ entries:
     version: 0.2.1
   - apiVersion: v2
     appVersion: 0.2.0
-    created: "2026-12-13T20:52:07.121974034Z"
+    created: "2026-12-15T22:36:14.8569614Z"
     description: A Helm chart for the Nameshield cert-manager ACME DNS01 webhook
     digest: 273ad47109d553a5b2f81a089ef2dcf228cfe1849ffff63277b5b737defd3d4e
     name: cert-manager-webhook-nameshield
@@ -21,7 +30,7 @@ entries:
     version: 0.2.0
   - apiVersion: v2
     appVersion: 0.1.2
-    created: "2026-12-13T20:52:07.121730438Z"
+    created: "2026-12-15T22:36:14.856602254Z"
     description: A Helm chart for the Nameshield cert-manager ACME DNS01 webhook
     digest: 17620c0c9bc99251255a76decbe668fb2f620b7298e1f8246f05a09c8fbe378d
     name: cert-manager-webhook-nameshield
@@ -30,11 +39,11 @@ entries:
     version: 0.1.2
   - apiVersion: v2
     appVersion: 0.1.1
-    created: "2026-12-13T20:52:07.121480246Z"
+    created: "2026-12-15T22:36:14.856237829Z"
     description: A Helm chart for the Nameshield cert-manager ACME DNS01 webhook
     digest: 15ab6d317013cbbb5ac3e0e2957c05fc4a6ffd9116ed00fa57af80ba16bc982c
     name: cert-manager-webhook-nameshield
     urls:
     - https://dotinfra.github.io/cert-manager-webhook-nameshield/cert-manager-webhook-nameshield-0.1.1.tgz
     version: 0.1.1
-generated: "2026-12-13T20:52:07.121133098Z"
+generated: "2026-12-15T22:36:14.855554724Z"
