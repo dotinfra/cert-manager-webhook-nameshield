@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   packages: write
+  id-token: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,9 +36,11 @@ jobs:
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
   docker:
-    name: Build and push image to GHCR
+    name: Build, sign and attest image on GHCR
     needs: validate
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -64,7 +67,8 @@ jobs:
             type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
             type=sha,format=short
 
-      - uses: docker/build-push-action@v7.4.0
+      - id: build
+        uses: docker/build-push-action@v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -75,9 +79,64 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Install Syft and Cosign
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          curl -sSfL https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64 -o /usr/local/bin/cosign
+          chmod +x /usr/local/bin/cosign
+
+      - name: Generate SBOM (CycloneDX JSON)
+        run: |
+          syft "${{ env.IMAGE }}@${{ steps.build.outputs.digest }}" -o cyclonedx-json > sbom.cdx.json
+          echo "SBOM generated for digest ${{ steps.build.outputs.digest }}"
+
+      - name: Sign image with Cosign (keyless)
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign sign --yes "${{ env.IMAGE }}@${{ steps.build.outputs.digest }}"
+
+      - name: Attach SBOM attestation with Cosign
+        env:
+          COSIGN_YES: "true"
+        run: |
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "${{ env.IMAGE }}@${{ steps.build.outputs.digest }}"
+
+      - name: Upload SBOM as artifact
+        uses: actions/upload-artifact@v6.1.0
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          retention-days: 90
+
+  verify:
+    name: Verify signature and SBOM attestation
+    needs: [validate, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Cosign
+        run: |
+          curl -sSfL https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64 -o /usr/local/bin/cosign
+          chmod +x /usr/local/bin/cosign
+
+      - name: Verify image signature
+        run: |
+          cosign verify \
+            --certificate-identity-regexp "https://github.com/${{ github.repository }}/.*" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${{ env.IMAGE }}@${{ needs.docker.outputs.digest }}"
+
+      - name: Verify SBOM attestation
+        run: |
+          cosign verify-attestation \
+            --type cyclonedx \
+            --certificate-identity-regexp "https://github.com/${{ github.repository }}/.*" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${{ env.IMAGE }}@${{ needs.docker.outputs.digest }}"
+
   release:
     name: Package chart, create the release and publish the chart repo
-    needs: validate
+    needs: [validate, docker]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -85,6 +144,12 @@ jobs:
           fetch-depth: 0
 
       - uses: azure/setup-helm@v5.1.0
+
+      - name: Download SBOM artifact
+        uses: actions/download-artifact@v7.1.0
+        with:
+          name: sbom
+          path: _out
 
       - name: Configure git
         run: |
@@ -100,7 +165,7 @@ jobs:
       - name: Package chart
         run: helm package "${CHART_DIR}" --destination _out
 
-      - name: Create the GitHub release on the tag (chart archive attached)
+      - name: Create the GitHub release on the tag (chart archive and SBOM attached)
         uses: softprops/action-gh-release@v3.0.5
         with:
           tag_name: ${{ github.ref_name }}
@@ -108,12 +173,15 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
-          files: _out/*.tgz
+          files: |
+            _out/*.tgz
+            _out/sbom.cdx.json
           body: |
             ## Artifacts
 
             - **Container image**: `ghcr.io/${{ github.repository }}:${{ needs.validate.outputs.version }}` — [GHCR package](https://github.com/${{ github.repository }}/pkgs/container/${{ github.event.repository.name }})
             - **Helm chart**: `.tgz` attached to this release, and published to the GitHub Pages chart repository at `${{ env.CHART_REPO_URL }}` (`index.yaml` at the root of the site)
+            - **SBOM**: `sbom.cdx.json` attached to this release (CycloneDX JSON, also attached as a signed attestation on the image)
 
             Chart `version`/`appVersion` and default `image.tag` for this release: `${{ needs.validate.outputs.version }}`.
 

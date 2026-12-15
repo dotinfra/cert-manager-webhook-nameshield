@@ -200,13 +200,18 @@ Three GitHub Actions workflows are defined in `.github/workflows/`:
     as `ghcr.io/dotinfra/cert-manager-webhook-nameshield` with the semver tags
     `<version>`, `<major>.<minor>`, `<major>` derived from the tag, plus
     `latest` (stable releases only) and `sha-<short-sha>`;
+  - generates a CycloneDX SBOM with Syft, signs the image with Cosign
+    (keyless OIDC), and attaches the SBOM as a signed attestation
+    (`cosign attest --type cyclonedx`);
+  - verifies the signature and attestation with `cosign verify` and
+    `cosign verify-attestation` — the pipeline fails if either check fails;
   - sets the chart's `version` and `appVersion` to the tag version `<version>`
     and packages it with `helm package`, then:
     - creates the single GitHub release on the tag (`vX.Y.Z`) with
       [softprops/action-gh-release](https://github.com/softprops/action-gh-release):
       generated release notes, links to the GHCR image and the Pages chart
-      repository, the `.tgz` attached as an asset, flagged as prerelease when
-      the tag has a prerelease suffix;
+      repository, the `.tgz` and `sbom.cdx.json` attached as assets, flagged as
+      prerelease when the tag has a prerelease suffix;
     - publishes the `.tgz` and a regenerated `index.yaml` to the `gh-pages`
       branch (served by GitHub Pages), alongside the documentation site.
   - the workflow can be re-run manually (`workflow_dispatch`) on a tag, e.g.
@@ -228,13 +233,17 @@ git push origin vX.Y.Z
 The `release.yaml` workflow then:
 
 1. validates the tag (`vX.Y.Z`, optional prerelease suffix);
-2. creates the single GitHub release on the `vX.Y.Z` tag with generated release
-   notes, links to the image and chart artifacts, and the packaged `.tgz`
-   attached;
-3. sets the chart `version` and `appVersion` to `X.Y.Z` and publishes the chart
+2. builds the image, signs it with Cosign (keyless), generates a CycloneDX SBOM
+   with Syft and attaches it as a signed attestation;
+3. verifies the signature and attestation — the pipeline fails if either is
+   missing or invalid;
+4. creates the single GitHub release on the `vX.Y.Z` tag with generated release
+   notes, links to the image and chart artifacts, and the packaged `.tgz` and
+   `sbom.cdx.json` attached;
+5. sets the chart `version` and `appVersion` to `X.Y.Z` and publishes the chart
    to GitHub Pages (`index.yaml` and `.tgz` at the root of
    `https://dotinfra.github.io/cert-manager-webhook-nameshield`);
-4. builds the image and pushes it to GHCR with the tags `X.Y.Z`, `X.Y`, `X`,
+6. pushes the image to GHCR with the tags `X.Y.Z`, `X.Y`, `X`,
    `latest` (stable releases only) and `sha-<short-sha>`.
 
 Everything is aligned on the same release version: the Docker tag `X.Y.Z`, the
@@ -265,6 +274,44 @@ ships with an app release anyway.
   `cert-manager-webhook-nameshield` package under the repository owner. Link
   it to this repository (*Packages → package settings → Connect repository*)
   so that it inherits the repository visibility.
+
+## Supply chain security
+
+Every published container image is signed with [Cosign](https://docs.sigstore.dev/cosign/)
+(keyless, using the GitHub Actions OIDC token) and carries a signed
+[CycloneDX](https://cyclonedx.org/) SBOM attestation generated with
+[Syft](https://github.com/anchore/syft). The SBOM is also published as a
+release asset (`sbom.cdx.json`).
+
+### Verifying an image (consumer side)
+
+Install Cosign, then verify the signature and the SBOM attestation against the
+image digest (always verify by digest, never by tag):
+
+```sh
+# Resolve the digest of the tag you want to verify
+DIGEST=$(cosign digest ghcr.io/dotinfra/cert-manager-webhook-nameshield:<version>)
+
+# Verify the image signature (keyless, GitHub Actions OIDC identity)
+cosign verify \
+  --certificate-identity-regexp "https://github.com/dotinfra/cert-manager-webhook-nameshield/.*" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  "ghcr.io/dotinfra/cert-manager-webhook-nameshield@${DIGEST}"
+
+# Verify the SBOM attestation (CycloneDX predicate)
+cosign verify-attestation \
+  --type cyclonedx \
+  --certificate-identity-regexp "https://github.com/dotinfra/cert-manager-webhook-nameshield/.*" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  "ghcr.io/dotinfra/cert-manager-webhook-nameshield@${DIGEST}"
+```
+
+Expected identity policy: the certificate must be issued by
+`https://token.actions.githubusercontent.com` and belong to a workflow running in
+this repository (`https://github.com/dotinfra/cert-manager-webhook-nameshield/...`).
+
+The raw SBOM (CycloneDX JSON) is also attached to each GitHub release as
+`sbom.cdx.json` for inspection without a registry.
 
 ## Test
 
