@@ -166,7 +166,7 @@ jobs:
         run: helm package "${CHART_DIR}" --destination _out
 
       - name: Create the GitHub release on the tag (chart archive and SBOM attached)
-        uses: softprops/action-gh-release@v3.0.6
+        uses: softprops/action-gh-release@v3.1.0
         with:
           tag_name: ${{ github.ref_name }}
           name: Release ${{ github.ref_name }}
